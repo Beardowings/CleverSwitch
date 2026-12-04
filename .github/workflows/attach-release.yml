@@ -1,0 +1,43 @@
+name: Attach builds to release
+
+# Manually triggered: copies the Windows and macOS archives that build-fork.yml attached to the
+# dev-main pre-release onto an existing release (e.g. v1.1.0). The in-app update downloads the
+# assets of the latest release, so every release needs them. Run build-fork.yml on main first,
+# after the release tag points at main's head commit.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to attach the builds to (e.g. v1.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    name: Attach builds
+    if: github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copy assets from dev-main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag_sha=$(gh api "repos/$REPO/commits/$TAG" -q .sha)
+          dev_sha=$(gh release view dev-main --repo "$REPO" --json targetCommitish -q .targetCommitish)
+          if [ "$tag_sha" != "$dev_sha" ]; then
+            echo "::error::dev-main was built from ${dev_sha::7}, but $TAG is ${tag_sha::7}. Run 'Build binaries' on main first."
+            exit 1
+          fi
+          mkdir dist
+          gh release download dev-main --repo "$REPO" --dir dist \
+            --pattern cleverswitch_windows_x64.zip --pattern cleverswitch_macOS.tar.gz
+          for f in cleverswitch_windows_x64.zip cleverswitch_macOS.tar.gz; do
+            [ -f "dist/$f" ] || { echo "::error::$f is missing from dev-main."; exit 1; }
+          done
+          gh release upload "$TAG" --repo "$REPO" --clobber dist/*
