@@ -43,7 +43,7 @@ Open **About …** in the menu (German: **Info …**). It shows the installed ve
 
 - GitHub is only asked when you open **About …**; CleverSwitch never checks in the background. It uses the system's proxy settings. If the proxy blocks GitHub, the window says so and everything else keeps working.
 - **Windows:** the exe is replaced in its folder, which must be writable (not `C:\Program Files`).
-- **macOS:** `/Applications` must be writable for your account. A new build may need **Input Monitoring** again: if the mouse button does nothing after an update, remove CleverSwitch under **System Settings → Privacy & Security → Input Monitoring**, add `/Applications/CleverSwitch.app` again and reopen it.
+- **macOS:** `/Applications` must be writable for your account. From 1.1.2 on the app is signed with a Developer ID, so updates keep the **Input Monitoring** permission. The update from 1.1.1 or older to 1.1.2 asks for it once more: if the mouse button does nothing afterwards, remove CleverSwitch under **System Settings → Privacy & Security → Input Monitoring** with **–**, reopen `/Applications/CleverSwitch.app` and allow it again. Builds you make yourself without a Developer ID are signed ad hoc and need this after every update (see [docs/Installation.md](docs/Installation.md#building-cleverswitchapp-yourself)).
 - **Start at login** follows the installed copy: if the entry still names an older copy in another place, CleverSwitch points it at itself on the next start.
 
 To update by hand instead, quit CleverSwitch from its menu, replace the exe or the app, and start it again.
