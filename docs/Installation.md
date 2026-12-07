@@ -64,6 +64,25 @@ Like the binary installer, it offers to set up edge switch.
 
 The script installs Homebrew (if needed), Python, and CleverSwitch via pip. It also offers to set up launch-at-login.
 
+### Building CleverSwitch.app yourself
+
+`scripts/mac/build.sh` builds `dist/cleverswitch_macOS.tar.gz`. Without further setup the app gets an ad-hoc signature. macOS ties the Input Monitoring permission to the signature, and an ad-hoc signature changes with every build. So after each update, remove CleverSwitch under **System Settings > Privacy & Security > Input Monitoring** with **–** and grant it again.
+
+With an Apple Developer account, sign the app with your Developer ID so the permission survives updates. Only the first start with the new signature asks for it once more.
+
+```bash
+# once: check that a "Developer ID Application" certificate is in your login keychain
+security find-identity -v -p codesigning
+# once, optional: store credentials for notarization (uses an app-specific password from appleid.apple.com)
+xcrun notarytool store-credentials cleverswitch-notary --apple-id <you@example.com> --team-id <TEAMID>
+
+CLEVERSWITCH_SIGN_IDENTITY="Developer ID Application: <Name> (<TEAMID>)" \
+CLEVERSWITCH_NOTARY_PROFILE=cleverswitch-notary \
+bash scripts/mac/build.sh
+```
+
+Leave out `CLEVERSWITCH_NOTARY_PROFILE` to sign without notarizing.
+
 ## Windows
 
 ### Option 1: Pre-built binary (recommended)
