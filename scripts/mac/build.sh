@@ -9,6 +9,19 @@ BUNDLE_NAME="CleverSwitch"
 BUNDLE_ID="io.github.beardowings.cleverswitch"
 ARCHIVE="cleverswitch_macOS"
 
+# Signing (optional, both read from the environment):
+#   CLEVERSWITCH_SIGN_IDENTITY  a "Developer ID Application: …" identity from the login keychain
+#                               (list them with `security find-identity -v -p codesigning`).
+#                               Unset: ad-hoc signature, as before.
+#   CLEVERSWITCH_NOTARY_PROFILE a notarytool keychain profile (`xcrun notarytool store-credentials`).
+#                               Set together with the identity: the app is notarized and stapled.
+# Why it matters: macOS ties the Input Monitoring grant to the app's signature. An ad-hoc signature
+# changes with every build, so after each update the grant silently stops applying and has to be
+# removed and granted again. A Developer ID signature keeps it across updates.
+SIGN_IDENTITY="${CLEVERSWITCH_SIGN_IDENTITY:-}"
+NOTARY_PROFILE="${CLEVERSWITCH_NOTARY_PROFILE:-}"
+ENTITLEMENTS="scripts/mac/entitlements.plist"
+
 # ── Helpers ──────────────────────────────────────────────────────────
 
 info()  { printf "\033[1;34m==> %s\033[0m\n" "$*"; }
@@ -75,7 +88,16 @@ plutil -replace NSBluetoothAlwaysUsageDescription \
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$PLIST"
 plutil -replace CFBundleVersion -string "$VERSION" "$PLIST"
 # Editing Info.plist breaks PyInstaller's ad-hoc signature; Apple silicon refuses unsigned code.
-codesign --force --deep --sign - "$APP"
+if [ -n "$SIGN_IDENTITY" ]; then
+    info "Signing with $SIGN_IDENTITY (hardened runtime)..."
+    # Hardened runtime is required for notarization. The entitlements keep ctypes/libffi working
+    # (unsigned executable memory) and let the bundled Python load its own libraries.
+    codesign --force --deep --options runtime --timestamp --entitlements "$ENTITLEMENTS" \
+        --sign "$SIGN_IDENTITY" "$APP" || error "Signing with $SIGN_IDENTITY failed."
+else
+    warn "CLEVERSWITCH_SIGN_IDENTITY not set — ad-hoc signature. Input Monitoring must be granted again after each update."
+    codesign --force --deep --sign - "$APP"
+fi
 
 # ── Step 3: Smoke-test ───────────────────────────────────────────────
 # Catch a dropped dependency here instead of on a user's machine.
@@ -87,7 +109,23 @@ find "$APP" -name libhidapi.dylib | grep -q . \
 # pystray lives inside the bundled PYZ archive, so check the build's module graph instead of the files.
 grep -q "pystray._darwin" "build/$BUNDLE_NAME/xref-$BUNDLE_NAME.html" \
     || error "pystray's macOS backend is missing from the app — no menu bar icon."
-codesign --verify --deep "$APP" || error "The app's signature does not verify."
+codesign --verify --deep --strict "$APP" || error "The app's signature does not verify."
+
+# ── Step 3b: Notarize (optional) ─────────────────────────────────────
+
+if [ -n "$SIGN_IDENTITY" ] && [ -n "$NOTARY_PROFILE" ]; then
+    info "Notarizing with Apple (this can take a few minutes)..."
+    rm -f "build/$BUNDLE_NAME-notarize.zip"
+    ditto -c -k --keepParent "$APP" "build/$BUNDLE_NAME-notarize.zip"
+    xcrun notarytool submit "build/$BUNDLE_NAME-notarize.zip" --keychain-profile "$NOTARY_PROFILE" --wait \
+        | tee "build/notarize.log"
+    grep -q "status: Accepted" "build/notarize.log" \
+        || error "Notarization was not accepted — see build/notarize.log and \`xcrun notarytool log <id>\`."
+    xcrun stapler staple "$APP" || error "Stapling the notarization ticket failed."
+    ok "Notarized and stapled."
+elif [ -n "$NOTARY_PROFILE" ]; then
+    warn "CLEVERSWITCH_NOTARY_PROFILE is set but CLEVERSWITCH_SIGN_IDENTITY is not — skipping notarization."
+fi
 
 # ── Step 4: Assemble archive ─────────────────────────────────────────
 # .tar.gz preserves the executable bits and the bundle's symlinks; zip does not reliably.
